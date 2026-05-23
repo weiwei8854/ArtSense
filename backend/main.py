@@ -50,6 +50,8 @@ app.include_router(realtime.router)
 
 # 静态文件服务：音频摘要文件
 app.mount("/audio", StaticFiles(directory=AUDIO_DIR), name="audio")
+# 静态文件服务：图片上传文件
+app.mount("/api/uploads", StaticFiles(directory="uploads"), name="uploads")
 
 
 @app.get("/health")
