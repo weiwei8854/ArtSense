@@ -42,7 +42,15 @@ export default function AdminPage() {
         setExhibition(data);
         setExForm({ name: data.name, location: data.location, open_hours: data.open_hours, description: data.description });
       })
-      .catch(() => setSaveMsg("加载展览信息失败，请刷新页面"));
+      .catch((err) => {
+        // 404表示展览不存在，这是正常情况
+        if (err.response?.status === 404) {
+          setExhibition(null);
+          setSaveMsg(null);
+        } else {
+          setSaveMsg("加载展览信息失败，请刷新页面");
+        }
+      });
   }, [token]);
 
   const handleSaveExhibition = async (e: React.FormEvent) => {
@@ -50,8 +58,15 @@ export default function AdminPage() {
     setSaving(true);
     setSaveMsg(null);
     try {
-      const { data } = await exhibitionApi.update(exForm);
-      setExhibition(data);
+      if (_exhibition) {
+        // 更新现有展览
+        const { data } = await exhibitionApi.update(exForm);
+        setExhibition(data);
+      } else {
+        // 创建新展览
+        const { data } = await exhibitionApi.create(exForm);
+        setExhibition(data);
+      }
       setSaveMsg("保存成功");
     } catch {
       setSaveMsg("保存失败，请重试");
@@ -116,6 +131,9 @@ export default function AdminPage() {
 
       {tab === "exhibition" && (
         <form onSubmit={handleSaveExhibition} style={styles.formWrap}>
+          <h2 style={{ fontSize: "1rem", color: "#333", margin: "0 0 0.5rem" }}>
+            {_exhibition ? "编辑展览信息" : "创建展览信息"}
+          </h2>
           <label style={styles.label}>展览名称</label>
           <input
             style={styles.input}
