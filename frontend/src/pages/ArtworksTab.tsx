@@ -44,6 +44,8 @@ export default function ArtworksTab() {
   const [isNew, setIsNew] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
 
   const loadArtworks = useCallback(() => {
     artworkApi.list()
@@ -64,6 +66,7 @@ export default function ArtworksTab() {
     setSelected(a);
     setIsNew(false);
     setForm({ id: a.id, title: a.title, artist: a.artist, location: a.location, description: a.description, image_url: a.image_url ?? "" });
+    setImagePreview(a.image_url ?? null); // 添加这行
     setMsg(null);
   };
 
@@ -71,6 +74,7 @@ export default function ArtworksTab() {
     setSelected(null);
     setIsNew(true);
     setForm({ id: "", title: "", artist: "", location: "", description: "", image_url: "" });
+    setImagePreview(null); // 添加这行
     setMsg(null);
   };
 
@@ -119,6 +123,30 @@ export default function ArtworksTab() {
       setMsg("导入失败，请检查 CSV 格式");
     }
     e.target.value = "";
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // 客户端预览
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setImagePreview(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+
+    setUploadingImage(true);
+    setMsg(null);
+    try {
+      const { data } = await artworkApi.uploadImage(file);
+      setForm((f) => ({ ...f, image_url: data.url }));
+      setMsg("图片上传成功");
+    } catch {
+      setMsg("图片上传失败，请重试");
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   return (
@@ -211,12 +239,22 @@ export default function ArtworksTab() {
               value={form.description}
               onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
             />
-            <label style={styles.label}>预览图片 URL</label>
-            <input
-              style={styles.input}
-              value={form.image_url ?? ""}
-              onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))}
-            />
+            <label style={styles.label}>预览图片</label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleImageUpload}
+                disabled={uploadingImage}
+                style={{ ...styles.input, padding: '0.4rem' }}
+              />
+              {uploadingImage && <span style={{ fontSize: '0.85rem', color: '#666' }}>上传中...</span>}
+            </div>
+            {imagePreview && (
+              <div style={{ marginTop: '0.5rem', maxWidth: '200px' }}>
+                <img src={imagePreview} alt="预览" style={{ width: '100%', borderRadius: '4px' }} />
+              </div>
+            )}
             {msg && (
               <p style={{ color: msg.includes("成功") ? "#2e7d32" : "#c62828", fontSize: "0.85rem" }}>
                 {msg}
