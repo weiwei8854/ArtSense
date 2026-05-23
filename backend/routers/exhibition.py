@@ -1,0 +1,40 @@
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, status
+from backend.database import get_db
+from backend.models import ExhibitionUpdate, ExhibitionOut
+from backend.auth import get_current_tenant
+
+router = APIRouter(prefix="/exhibition", tags=["exhibition"])
+
+
+@router.get("", response_model=ExhibitionOut)
+def get_exhibition(current: dict = Depends(get_current_tenant)):
+    tenant_id = current["sub"]
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM exhibitions WHERE tenant_id = ?", (tenant_id,)
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
+    return ExhibitionOut(**dict(row))
+
+
+@router.put("", response_model=ExhibitionOut)
+def update_exhibition(body: ExhibitionUpdate, current: dict = Depends(get_current_tenant)):
+    tenant_id = current["sub"]
+    updates = {k: v for k, v in body.model_dump().items() if v is not None}
+    if not updates:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields to update")
+
+    updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+    set_clause = ", ".join(f"{k} = ?" for k in updates)
+    values = list(updates.values()) + [tenant_id]
+
+    with get_db() as conn:
+        conn.execute(
+            f"UPDATE exhibitions SET {set_clause} WHERE tenant_id = ?", values
+        )
+        row = conn.execute(
+            "SELECT * FROM exhibitions WHERE tenant_id = ?", (tenant_id,)
+        ).fetchone()
+    return ExhibitionOut(**dict(row))
