@@ -109,6 +109,10 @@ export interface RealtimeTokenResponse {
   system_role: string;
 }
 
+export interface ImageUploadResponse {
+  url: string;
+}
+
 // ── Auth API ──────────────────────────────────────────────────────────────────
 
 export const authApi = {
@@ -139,6 +143,13 @@ export const artworkApi = {
     const form = new FormData();
     form.append("file", file);
     return api.post<{ imported: number }>("/artworks/import", form);
+  },
+  uploadImage: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return api.post<ImageUploadResponse>("/artworks/upload-image", form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
   },
 };
 
