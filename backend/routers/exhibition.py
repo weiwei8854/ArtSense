@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
-from backend.database import get_db
-from backend.models import ExhibitionUpdate, ExhibitionOut
-from backend.auth import get_current_tenant
+from database import get_db
+from models import ExhibitionUpdate, ExhibitionOut
+from auth import get_current_tenant
 
 router = APIRouter(prefix="/exhibition", tags=["exhibition"])
 

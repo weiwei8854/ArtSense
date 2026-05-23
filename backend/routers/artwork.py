@@ -4,10 +4,10 @@ from datetime import datetime, timezone
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
-from backend.database import get_db
-from backend.models import ArtworkCreate, ArtworkUpdate, ArtworkOut
-from backend.auth import get_current_tenant
-from backend.chroma_client import add_artwork_embedding, delete_artwork_embedding
+from database import get_db
+from models import ArtworkCreate, ArtworkUpdate, ArtworkOut
+from auth import get_current_tenant
+from chroma_client import add_artwork_embedding, delete_artwork_embedding
 
 router = APIRouter(prefix="/artworks", tags=["artworks"])
 

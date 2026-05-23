@@ -1,7 +1,7 @@
 import os
 import httpx
 from fastapi import APIRouter, HTTPException, Query
-from backend.database import get_db
+from database import get_db
 
 router = APIRouter(prefix="/realtime", tags=["realtime"])
 

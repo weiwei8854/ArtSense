@@ -1,8 +1,8 @@
 import uuid
 from fastapi import APIRouter, HTTPException, status
-from backend.database import get_db
-from backend.models import TenantRegister, TenantLogin, TokenResponse
-from backend.auth import hash_password, verify_password, create_access_token
+from database import get_db
+from models import TenantRegister, TenantLogin, TokenResponse
+from auth import hash_password, verify_password, create_access_token
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

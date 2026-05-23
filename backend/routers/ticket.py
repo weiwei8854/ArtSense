@@ -5,8 +5,8 @@ import uuid
 import httpx
 from datetime import date, datetime, timezone
 from fastapi import APIRouter, HTTPException, Query, BackgroundTasks
-from backend.database import get_db
-from backend.models import TicketOut, ConversationAppend, ConversationMessage
+from database import get_db
+from models import TicketOut, ConversationAppend, ConversationMessage
 
 router = APIRouter(prefix="/ticket", tags=["ticket"])
 

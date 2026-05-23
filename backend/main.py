@@ -7,8 +7,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from backend.database import create_tables
-from backend.routers import auth, exhibition, artwork, rag, ticket, realtime
+from database import create_tables
+from routers import auth, exhibition, artwork, rag, ticket, realtime
 
 AUDIO_DIR = os.getenv("AUDIO_DIR", "./audio_files")
 

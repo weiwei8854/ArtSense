@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Query
-from backend.database import get_db
-from backend.models import RAGSearchRequest, RAGSearchResult, ArtworkOut, ExhibitionOut
-from backend.chroma_client import search_artworks, get_artwork_embedding_doc
+from database import get_db
+from models import RAGSearchRequest, RAGSearchResult, ArtworkOut, ExhibitionOut
+from chroma_client import search_artworks, get_artwork_embedding_doc
 from typing import List
 
 router = APIRouter(prefix="/rag", tags=["rag"])
