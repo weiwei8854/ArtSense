@@ -40,3 +40,31 @@ def update_exhibition(body: ExhibitionUpdate, current: dict = Depends(get_curren
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
     return ExhibitionOut(**dict(row))
+
+
+@router.post("", response_model=ExhibitionOut, status_code=status.HTTP_201_CREATED)
+def create_exhibition(
+    body: ExhibitionUpdate,
+    current: dict = Depends(get_current_tenant),
+):
+    """创建展览信息"""
+    tenant_id = current["sub"]
+    with get_db() as conn:
+        # 检查是否已存在展览
+        existing = conn.execute(
+            "SELECT id FROM exhibitions WHERE tenant_id = ?",
+            (tenant_id,),
+        ).fetchone()
+        if existing:
+            raise HTTPException(status_code=409, detail="展览已存在")
+
+        now = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            """INSERT INTO exhibitions (tenant_id, name, location, open_hours, description, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (tenant_id, body.name, body.location, body.open_hours, body.description, now, now),
+        )
+        row = conn.execute(
+            "SELECT * FROM exhibitions WHERE tenant_id = ?", (tenant_id,)
+        ).fetchone()
+    return ExhibitionOut(**dict(row))
