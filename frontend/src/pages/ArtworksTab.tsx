@@ -22,6 +22,16 @@ const styles: Record<string, React.CSSProperties> = {
     border: "1px solid #c9a96e", borderRadius: "6px", cursor: "pointer",
     fontSize: "0.95rem", marginTop: "0.5rem",
   },
+  btnAction: {
+    padding: "0.7rem 2rem", background: "#c9a96e", color: "#fff",
+    border: "none", borderRadius: "6px", cursor: "pointer", fontSize: "0.95rem",
+    marginTop: "0.5rem",
+  },
+  btnDanger: {
+    padding: "0.7rem 2rem", background: "#c62828", color: "#fff",
+    border: "none", borderRadius: "6px", cursor: "pointer", fontSize: "0.95rem",
+    marginTop: "0.5rem",
+  },
 };
 
 export default function ArtworksTab() {
@@ -213,11 +223,11 @@ export default function ArtworksTab() {
               </p>
             )}
             <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.5rem" }}>
-              <button type="submit" disabled={saving} style={styles.btnPrimary}>
+              <button type="submit" disabled={saving} style={styles.btnAction}>
                 {saving ? "保存中..." : "保存"}
               </button>
               {!isNew && (
-                <button type="button" onClick={handleDelete} style={{ ...styles.btnLogout, color: "#c62828", borderColor: "#c62828" }}>
+                <button type="button" onClick={handleDelete} style={styles.btnDanger}>
                   删除
                 </button>
               )}
