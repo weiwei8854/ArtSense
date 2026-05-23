@@ -16,6 +16,15 @@ interface ChatPageState {
 
 type ConnectionStatus = "idle" | "connecting" | "connected" | "error" | "ended";
 
+function pcmToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
 export default function ChatPage() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -29,13 +38,12 @@ export default function ChatPage() {
   const [conversation, setConversation] = useState<ConversationMessage[]>(
     state?.conversation ?? []
   );
+  const conversationRef = useRef<ConversationMessage[]>(state?.conversation ?? []);
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
-  const sessionIdRef = useRef<string | null>(null);
-
   // ── Summary mode state ───────────────────────────────────────────────────
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [audioReady, setAudioReady] = useState(false);
@@ -49,23 +57,10 @@ export default function ChatPage() {
     }
   }, [state, navigate]);
 
-  // ── BroadcastChannel: listen for artwork NFC ─────────────────────────────
+  // ── Keep conversationRef in sync ─────────────────────────────────────────
   useEffect(() => {
-    if (!state) return;
-    const channel = new BroadcastChannel("artsense_nfc");
-    channel.onmessage = async (event) => {
-      if (event.data?.type !== "ARTWORK_NFC") return;
-      const { artwork_id, tenant_id } = event.data;
-      try {
-        const { data: artwork } = await ragApi.getArtwork(artwork_id, tenant_id);
-        setToastArtwork(artwork);
-        injectArtworkContext(artwork);
-      } catch {
-        // silent fail — don't interrupt conversation
-      }
-    };
-    return () => channel.close();
-  }, [state]);
+    conversationRef.current = conversation;
+  }, [conversation]);
 
   // ── Inject artwork context into Volcengine session ───────────────────────
   const injectArtworkContext = useCallback((artwork: Artwork) => {
@@ -87,6 +82,24 @@ export default function ChatPage() {
     wsRef.current.send(JSON.stringify({ type: "response.create" }));
   }, []);
 
+  // ── BroadcastChannel: listen for artwork NFC ─────────────────────────────
+  useEffect(() => {
+    if (!state) return;
+    const channel = new BroadcastChannel("artsense_nfc");
+    channel.onmessage = async (event) => {
+      if (event.data?.type !== "ARTWORK_NFC") return;
+      const { artwork_id, tenant_id } = event.data;
+      try {
+        const { data: artwork } = await ragApi.getArtwork(artwork_id, tenant_id);
+        setToastArtwork(artwork);
+        injectArtworkContext(artwork);
+      } catch {
+        // silent fail — don't interrupt conversation
+      }
+    };
+    return () => channel.close();
+  }, [state, injectArtworkContext]);
+
   // ── Start Volcengine Realtime connection ─────────────────────────────────
   const startLiveSession = useCallback(async () => {
     if (!state) return;
@@ -97,7 +110,7 @@ export default function ChatPage() {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
-      ws.onopen = () => {
+      ws.onopen = async () => {
         setStatus("connected");
         ws.send(
           JSON.stringify({
@@ -112,8 +125,8 @@ export default function ChatPage() {
           })
         );
         // Restore conversation history
-        if (conversation.length > 0) {
-          conversation.forEach((msg) => {
+        if (conversationRef.current.length > 0) {
+          conversationRef.current.forEach((msg) => {
             ws.send(
               JSON.stringify({
                 type: "conversation.item.create",
@@ -126,7 +139,12 @@ export default function ChatPage() {
             );
           });
         }
-        startMicrophone(ws);
+        try {
+          await startMicrophone(ws);
+        } catch {
+          setStatus("error");
+          ws.close();
+        }
       };
 
       ws.onmessage = (event) => {
@@ -142,7 +160,7 @@ export default function ChatPage() {
     } catch {
       setStatus("error");
     }
-  }, [state, conversation]);
+  }, [state]);
 
   // ── Microphone capture ───────────────────────────────────────────────────
   const startMicrophone = async (ws: WebSocket) => {
@@ -167,7 +185,7 @@ export default function ChatPage() {
       ws.send(
         JSON.stringify({
           type: "input_audio_buffer.append",
-          audio: btoa(String.fromCharCode(...new Uint8Array(pcm.buffer))),
+          audio: pcmToBase64(pcm.buffer),
         })
       );
     };
@@ -184,9 +202,6 @@ export default function ChatPage() {
   // ── Handle Realtime events ───────────────────────────────────────────────
   const handleRealtimeEvent = (msg: Record<string, unknown>) => {
     switch (msg.type) {
-      case "session.created":
-        sessionIdRef.current = (msg.session as Record<string, string>)?.id ?? null;
-        break;
       case "conversation.item.completed": {
         const item = msg.item as Record<string, unknown>;
         if (item?.role === "assistant") {
@@ -213,15 +228,18 @@ export default function ChatPage() {
   const endSession = useCallback(async () => {
     wsRef.current?.close();
     stopMicrophone();
-    if (state && conversation.length > 0) {
+    if (state && conversationRef.current.length > 0) {
       try {
-        await ticketApi.appendConversation(state.ticketId, state.tenantId, conversation);
+        await ticketApi.appendConversation(state.ticketId, state.tenantId, conversationRef.current);
       } catch {
         // silent fail
       }
     }
     setStatus("ended");
-  }, [state, conversation]);
+  }, [state]);
+
+  // ── Stable dismiss callback ──────────────────────────────────────────────
+  const dismissToast = useCallback(() => setToastArtwork(null), []);
 
   // ── Auto-start live session ──────────────────────────────────────────────
   useEffect(() => {
@@ -324,7 +342,7 @@ export default function ChatPage() {
           </>
         )}
 
-        <ArtworkToast artwork={toastArtwork} onDismiss={() => setToastArtwork(null)} />
+        <ArtworkToast artwork={toastArtwork} onDismiss={dismissToast} />
       </div>
     );
   }
@@ -377,7 +395,7 @@ export default function ChatPage() {
         </button>
       )}
 
-      <ArtworkToast artwork={toastArtwork} onDismiss={() => setToastArtwork(null)} />
+      <ArtworkToast artwork={toastArtwork} onDismiss={dismissToast} />
     </div>
   );
 }
