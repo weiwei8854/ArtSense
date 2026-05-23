@@ -195,7 +195,7 @@ export default function ArtworksTab() {
               value={form.location}
               onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
             />
-            <label style={styles.label}>画作介绍（用于 RAG 语义搜索）</label>
+            <label style={styles.label}>画作介绍</label>
             <textarea
               style={{ ...styles.input, height: "100px", resize: "vertical" }}
               value={form.description}
