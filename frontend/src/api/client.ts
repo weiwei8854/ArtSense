@@ -7,7 +7,7 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
 const api: AxiosInstance = axios.create({
   baseURL: BASE_URL,
-  headers: { "Content-Type": "application/json" },
+  headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "1" },
 });
 
 // 自动附加 JWT token
@@ -106,11 +106,6 @@ export interface RAGSearchResult {
 }
 
 export interface RealtimeTokenResponse {
-  ws_url: string;
-  app_id: string;
-  access_key: string;
-  resource_id: string;
-  app_key: string;
   system_role: string;
 }
 
@@ -129,6 +124,7 @@ export const authApi = {
 export const exhibitionApi = {
   get: () => api.get<Exhibition>("/exhibition"),
   update: (data: ExhibitionUpdate) => api.put<Exhibition>("/exhibition", data),
+  create: (data: ExhibitionUpdate) => api.post<Exhibition>("/exhibition", data),
 };
 
 // ── Artwork API ───────────────────────────────────────────────────────────────
