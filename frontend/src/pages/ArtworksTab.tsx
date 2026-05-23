@@ -135,7 +135,7 @@ export default function ArtworksTab() {
           <input
             id="import-file-input"
             type="file"
-            accept=".csv,.xlsx"
+            accept=".csv"
             onChange={handleImport}
             style={{ display: "none" }}
           />
