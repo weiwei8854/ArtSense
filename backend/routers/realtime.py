@@ -63,7 +63,7 @@ async def get_realtime_token(tenant_id: str = Query(...)):
         raise HTTPException(status_code=502, detail=f"Failed to reach Volcengine: {exc}")
 
     return {
-        "token": token_data.get("token", VOLCENGINE_TOKEN),  # fallback for dev
+        "token": token_data["token"],
         "app_id": VOLCENGINE_APP_ID,
         "system_prompt": system_prompt,
         "expires_in": token_data.get("expire", 3600),

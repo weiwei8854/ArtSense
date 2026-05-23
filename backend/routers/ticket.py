@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import uuid
@@ -71,7 +72,6 @@ async def _generate_summary(ticket_id: str, tenant_id: str, conversation: list[d
             )
             if tts_resp.status_code == 200:
                 data = tts_resp.json()
-                import base64
                 audio_bytes = base64.b64decode(data["data"]["audio"])
                 with open(audio_path, "wb") as f:
                     f.write(audio_bytes)
@@ -90,7 +90,7 @@ async def _generate_summary(ticket_id: str, tenant_id: str, conversation: list[d
 async def get_ticket(
     ticket_id: str,
     tenant_id: str = Query(...),
-    background_tasks: BackgroundTasks = BackgroundTasks(),
+    background_tasks: BackgroundTasks = None,
 ):
     with get_db() as conn:
         row = conn.execute(
@@ -99,11 +99,11 @@ async def get_ticket(
         ).fetchone()
 
     if not row:
-        # 首次访问：自动创建门票记录
+        # 首次访问：自动创建门票记录（INSERT OR IGNORE 防止并发重复插入）
         today_str = date.today().isoformat()
         with get_db() as conn:
             conn.execute(
-                "INSERT INTO tickets (id, tenant_id, visit_date) VALUES (?, ?, ?)",
+                "INSERT OR IGNORE INTO tickets (id, tenant_id, visit_date) VALUES (?, ?, ?)",
                 (ticket_id, tenant_id, today_str),
             )
             row = conn.execute(
@@ -166,6 +166,9 @@ def append_conversation(
         existing = json.loads(row["conversation"] or "[]")
         new_messages = [m.model_dump() for m in body.messages]
         merged = existing + new_messages
+        # 限制对话历史最多 500 条消息，防止无限增长
+        if len(merged) > 500:
+            merged = merged[-500:]
         conn.execute(
             "UPDATE tickets SET conversation = ? WHERE id = ? AND tenant_id = ?",
             (json.dumps(merged, ensure_ascii=False), ticket_id, tenant_id),
