@@ -1,5 +1,3 @@
-import uuid
-import json
 import csv
 import io
 from datetime import datetime, timezone
@@ -114,7 +112,18 @@ def import_artworks(
 ):
     """批量导入画作，接受 CSV 文件，列：id,title,artist,location,description,image_url"""
     tenant_id = current["sub"]
-    content = file.file.read().decode("utf-8")
+
+    # Fix 1: Check file size limit
+    MAX_CSV_SIZE = 10 * 1024 * 1024  # 10MB
+    if file.size and file.size > MAX_CSV_SIZE:
+        raise HTTPException(status_code=413, detail="File too large (max 10MB)")
+
+    # Fix 2: Handle encoding errors
+    try:
+        content = file.file.read().decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="File must be UTF-8 encoded")
+
     reader = csv.DictReader(io.StringIO(content))
     required_cols = {"id", "title"}
     if not required_cols.issubset(set(reader.fieldnames or [])):
@@ -126,22 +135,38 @@ def import_artworks(
             artwork_id = row["id"].strip()
             if not artwork_id:
                 continue
-            conn.execute(
-                """INSERT INTO artworks (id, tenant_id, title, artist, location, description, image_url)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(id) DO UPDATE SET
-                       title=excluded.title, artist=excluded.artist,
-                       location=excluded.location, description=excluded.description,
-                       image_url=excluded.image_url""",
-                (
-                    artwork_id, tenant_id,
-                    row.get("title", "").strip(),
-                    row.get("artist", "").strip(),
-                    row.get("location", "").strip(),
-                    row.get("description", "").strip(),
-                    row.get("image_url", "").strip(),
-                ),
-            )
+
+            # Fix 3: Tenant isolation in upsert - explicit check-then-insert-or-update
+            existing = conn.execute(
+                "SELECT id FROM artworks WHERE id = ? AND tenant_id = ?",
+                (artwork_id, tenant_id),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    """UPDATE artworks SET title=?, artist=?, location=?, description=?, image_url=?
+                       WHERE id = ? AND tenant_id = ?""",
+                    (
+                        row.get("title", "").strip(),
+                        row.get("artist", "").strip(),
+                        row.get("location", "").strip(),
+                        row.get("description", "").strip(),
+                        row.get("image_url", "").strip(),
+                        artwork_id, tenant_id,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """INSERT INTO artworks (id, tenant_id, title, artist, location, description, image_url)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        artwork_id, tenant_id,
+                        row.get("title", "").strip(),
+                        row.get("artist", "").strip(),
+                        row.get("location", "").strip(),
+                        row.get("description", "").strip(),
+                        row.get("image_url", "").strip(),
+                    ),
+                )
             imported += 1
         rows = conn.execute(
             "SELECT * FROM artworks WHERE tenant_id = ?", (tenant_id,)
