@@ -1,3 +1,5 @@
+import uuid
+
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from database import get_db
@@ -49,6 +51,7 @@ def create_exhibition(
 ):
     """创建展览信息"""
     tenant_id = current["sub"]
+    exhibition_id = str(uuid.uuid4())
     with get_db() as conn:
         # 检查是否已存在展览
         existing = conn.execute(
@@ -56,15 +59,15 @@ def create_exhibition(
             (tenant_id,),
         ).fetchone()
         if existing:
-            raise HTTPException(status_code=409, detail="展览已存在")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="展览已存在")
 
         now = datetime.now(timezone.utc).isoformat()
         conn.execute(
-            """INSERT INTO exhibitions (tenant_id, name, location, open_hours, description, created_at, updated_at)
+            """INSERT INTO exhibitions (id, tenant_id, name, location, open_hours, description, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (tenant_id, body.name, body.location, body.open_hours, body.description, now, now),
+            (exhibition_id, tenant_id, body.name, body.location, body.open_hours, body.description, now),
         )
         row = conn.execute(
-            "SELECT * FROM exhibitions WHERE tenant_id = ?", (tenant_id,)
+            "SELECT * FROM exhibitions WHERE id = ?", (exhibition_id,)
         ).fetchone()
     return ExhibitionOut(**dict(row))
