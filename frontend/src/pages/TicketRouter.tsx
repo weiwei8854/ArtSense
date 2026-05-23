@@ -1,6 +1,8 @@
+import axios from "axios";
 import { useEffect, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { ticketApi, TicketOut } from "../api/client";
+import { ticketApi } from "../api/client";
+import type { TicketOut } from "../api/client";
 
 /**
  * TicketRouter 页面
@@ -41,7 +43,9 @@ export default function TicketRouter() {
       })
       .catch((err: unknown) => {
         const message =
-          err instanceof Error ? err.message : "门票验证失败，请重试";
+          axios.isAxiosError(err) && err.response?.data?.detail
+            ? err.response.data.detail
+            : "门票验证失败，请重试";
         setError(message);
       });
   }, [searchParams, navigate]);

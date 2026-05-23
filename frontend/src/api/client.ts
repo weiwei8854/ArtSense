@@ -129,9 +129,7 @@ export const artworkApi = {
   import: (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return api.post("/artworks/import", form, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
+    return api.post<{ imported: number }>("/artworks/import", form);
   },
 };
 
