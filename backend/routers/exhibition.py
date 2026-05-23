@@ -37,4 +37,6 @@ def update_exhibition(body: ExhibitionUpdate, current: dict = Depends(get_curren
         row = conn.execute(
             "SELECT * FROM exhibitions WHERE tenant_id = ?", (tenant_id,)
         ).fetchone()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
     return ExhibitionOut(**dict(row))
