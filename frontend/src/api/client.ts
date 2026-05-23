@@ -106,10 +106,12 @@ export interface RAGSearchResult {
 }
 
 export interface RealtimeTokenResponse {
-  token: string;
+  ws_url: string;
   app_id: string;
-  system_prompt: string;
-  expires_in: number;
+  access_key: string;
+  resource_id: string;
+  app_key: string;
+  system_role: string;
 }
 
 // ── Auth API ──────────────────────────────────────────────────────────────────
