@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { realtimeApi, ragApi, ticketApi } from "../api/client";
+import { ragApi, ticketApi } from "../api/client";
 import type { ConversationMessage, Artwork } from "../api/client";
 import Waveform from "../components/Waveform";
 import ArtworkToast from "../components/ArtworkToast";
@@ -100,14 +100,12 @@ function buildAudioFrame(eventId: number, sessionId: string, pcmBuffer: ArrayBuf
 }
 
 /**
- * 解析服务端返回的二进制帧，提取 event_id 和 JSON payload
+ * 解析服务端返回的二进制帧，提取 event_id、JSON payload 和可选的音频字节
  */
-function parseFrame(data: ArrayBuffer): { eventId: number; payload: Record<string, unknown> } | null {
+function parseFrame(data: ArrayBuffer): { eventId: number; payload: Record<string, unknown>; audioData?: ArrayBuffer } | null {
   try {
     const view = new DataView(data);
-    // byte 1: message_type (high 4 bits)
     const msgType = (view.getUint8(1) >> 4) & 0x0f;
-    // byte 1: flags (low 4 bits)
     const flags = view.getUint8(1) & 0x0f;
 
     // error frame (0b1111)
@@ -115,7 +113,6 @@ function parseFrame(data: ArrayBuffer): { eventId: number; payload: Record<strin
 
     let offset = 4; // skip 4-byte header
 
-    // flags=0100 means event field present
     const hasEvent = (flags & 0x04) !== 0;
     let eventId = 0;
     if (hasEvent) {
@@ -123,8 +120,21 @@ function parseFrame(data: ArrayBuffer): { eventId: number; payload: Record<strin
       offset += 4;
     }
 
-    // audio-only response (0b1011) — no JSON payload
+    // audio-only response (0b1011) — extract raw audio bytes from payload
     if (msgType === 0x0b) {
+      // skip session_id if present
+      if (offset + 4 <= data.byteLength) {
+        const sessionIdSize = view.getUint32(offset, false);
+        offset += 4 + sessionIdSize;
+      }
+      // read audio payload
+      if (offset + 4 <= data.byteLength) {
+        const audioSize = view.getUint32(offset, false);
+        offset += 4;
+        if (audioSize > 0 && offset + audioSize <= data.byteLength) {
+          return { eventId, payload: {}, audioData: data.slice(offset, offset + audioSize) };
+        }
+      }
       return { eventId, payload: {} };
     }
 
@@ -134,7 +144,7 @@ function parseFrame(data: ArrayBuffer): { eventId: number; payload: Record<strin
       offset += 4 + sessionIdSize;
     }
 
-    // payload size + payload
+    // payload size + payload (JSON)
     if (offset + 4 <= data.byteLength) {
       const payloadSize = view.getUint32(offset, false);
       offset += 4;
@@ -153,15 +163,15 @@ function parseFrame(data: ArrayBuffer): { eventId: number; payload: Record<strin
 
 // ── 豆包事件 ID 常量 ──────────────────────────────────────────────────────────
 const EV_START_CONNECTION = 1;
-const EV_START_SESSION = 100;
-const EV_FINISH_SESSION = 102;
+// const EV_START_SESSION = 100; // handled by backend proxy
 const EV_TASK_REQUEST = 200;   // 音频上传
 const EV_SESSION_STARTED = 150;
-const EV_TTS_RESPONSE = 352;   // 服务端返回音频
-const EV_ASR_INFO = 450;       // 用户开始说话
-const EV_ASR_RESPONSE = 451;   // 识别文本
-const EV_ASR_ENDED = 459;      // 用户说话结束
-const EV_CHAT_RESPONSE = 550;  // 模型回复文本
+const EV_TTS_RESPONSE = 352;      // TTS 音频 chunk
+const EV_TTS_RESPONSE_END = 359;  // TTS 本轮结束，可以拼接播放
+const EV_ASR_INFO = 450;          // 用户开始说话
+const EV_ASR_RESPONSE = 451;      // 识别文本
+const EV_ASR_ENDED = 459;         // 用户说话结束
+const EV_CHAT_RESPONSE = 550;     // 模型回复文本
 
 // ── 主组件 ────────────────────────────────────────────────────────────────────
 
@@ -172,7 +182,6 @@ export default function ChatPage() {
 
   // ── Live mode state ──────────────────────────────────────────────────────
   const [status, setStatus] = useState<ConnectionStatus>("idle");
-  const [isSpeaking, setIsSpeaking] = useState(false);
   const [volume, setVolume] = useState(0.5);
   const [toastArtwork, setToastArtwork] = useState<Artwork | null>(null);
   const [conversation, setConversation] = useState<ConversationMessage[]>(
@@ -189,6 +198,9 @@ export default function ChatPage() {
   // TTS 音频播放
   const ttsSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const ttsCtxRef = useRef<AudioContext | null>(null);
+  const ttsChunksRef = useRef<ArrayBuffer[]>([]);
+  const [isAiSpeaking, setIsAiSpeaking] = useState(false);
+  const activeSourceNodesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
 
   // ── Summary mode state ───────────────────────────────────────────────────
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -208,21 +220,29 @@ export default function ChatPage() {
 
   // ── 播放 TTS 音频（OGG/Opus 二进制） ────────────────────────────────────
   const playTtsChunk = useCallback(async (audioData: ArrayBuffer) => {
+    console.log(`[TTS] chunk received: ${audioData.byteLength} bytes`);
     try {
       if (!ttsCtxRef.current) {
         ttsCtxRef.current = new AudioContext();
       }
       const ctx = ttsCtxRef.current;
       const decoded = await ctx.decodeAudioData(audioData.slice(0));
+      console.log(`[TTS] decoded: ${decoded.duration.toFixed(2)}s`);
       const source = ctx.createBufferSource();
       source.buffer = decoded;
       source.connect(ctx.destination);
       source.start();
       ttsSourceRef.current = source;
-      setIsSpeaking(true);
-      source.onended = () => setIsSpeaking(false);
-    } catch {
-      // 静默失败，部分 chunk 可能不完整
+      activeSourceNodesRef.current.add(source);
+      setIsAiSpeaking(true);
+      source.onended = () => {
+        activeSourceNodesRef.current.delete(source);
+        if (activeSourceNodesRef.current.size === 0) {
+          setIsAiSpeaking(false);
+        }
+      };
+    } catch (e) {
+      console.error("[TTS] decode failed:", e);
     }
   }, []);
 
@@ -254,25 +274,43 @@ export default function ChatPage() {
   }, [state, injectArtworkContext]);
 
   // ── 处理服务端事件 ───────────────────────────────────────────────────────
-  const handleServerEvent = useCallback((eventId: number, payload: Record<string, unknown>, rawData: ArrayBuffer) => {
+  const handleServerEvent = useCallback((eventId: number, payload: Record<string, unknown>, audioData?: ArrayBuffer) => {
+    console.log(`[WS] event=${eventId}`, audioData ? `audio=${audioData.byteLength}B` : "");
     switch (eventId) {
       case EV_SESSION_STARTED:
         setStatus("connected");
         break;
 
       case EV_TTS_RESPONSE:
-        // 服务端返回 OGG/Opus 音频二进制，直接播放
-        playTtsChunk(rawData);
+        if (audioData) ttsChunksRef.current.push(audioData);
         break;
 
+      case EV_TTS_RESPONSE_END: {
+        // 拼接所有 chunk 成完整 OGG 文件再解码
+        const chunks = ttsChunksRef.current;
+        ttsChunksRef.current = [];
+        if (chunks.length > 0) {
+          const totalLen = chunks.reduce((s, b) => s + b.byteLength, 0);
+          const combined = new Uint8Array(totalLen);
+          let off = 0;
+          for (const c of chunks) { combined.set(new Uint8Array(c), off); off += c.byteLength; }
+          playTtsChunk(combined.buffer);
+        }
+        break;
+      }
+
       case EV_ASR_INFO:
-        // 用户开始说话，打断当前 TTS 播放
-        ttsSourceRef.current?.stop();
-        setIsSpeaking(false);
+        // 用户开始说话，打断 TTS 并清空缓冲
+        ttsChunksRef.current = [];
+        activeSourceNodesRef.current.forEach((node) => {
+          try { node.stop(); } catch { /* already stopped */ }
+        });
+        activeSourceNodesRef.current.clear();
+        ttsSourceRef.current = null;
+        setIsAiSpeaking(false);
         break;
 
       case EV_ASR_RESPONSE: {
-        // 实时识别文本，更新音量指示
         const results = payload.results as Array<{ text: string; is_interim: boolean }> | undefined;
         if (results?.[0]?.text) setVolume(0.8);
         break;
@@ -283,7 +321,6 @@ export default function ChatPage() {
         break;
 
       case EV_CHAT_RESPONSE: {
-        // 模型回复文本，追加到对话历史
         const content = payload.content as string | undefined;
         if (content) {
           setConversation((prev) => [
@@ -296,77 +333,63 @@ export default function ChatPage() {
     }
   }, [playTtsChunk]);
 
-  // ── 启动豆包 WebSocket 连接 ──────────────────────────────────────────────
+  // ── 启动豆包 WebSocket 连接（通过后端代理） ──────────────────────────────
   const startLiveSession = useCallback(async () => {
     if (!state) return;
     setStatus("connecting");
     try {
-      const { data: cfg } = await realtimeApi.getToken(state.tenantId);
-      const sessionId = sessionIdRef.current;
-
-      // 注意：浏览器 WebSocket API 不支持自定义 headers，
-      // 需要通过 URL query string 传递鉴权参数
-      const wsUrl = `${cfg.ws_url}?X-Api-App-ID=${encodeURIComponent(cfg.app_id)}&X-Api-Access-Key=${encodeURIComponent(cfg.access_key)}&X-Api-Resource-Id=${encodeURIComponent(cfg.resource_id)}&X-Api-App-Key=${encodeURIComponent(cfg.app_key)}`;
+      // 连接后端 WebSocket 代理，由后端注入鉴权 header 并自动发送 StartSession
+      const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+      const wsBase = BASE_URL.replace(/^http/, "ws");
+      const wsUrl = `${wsBase}/realtime/ws?tenant_id=${encodeURIComponent(state.tenantId)}`;
       const wsConn = new WebSocket(wsUrl);
       wsRef.current = wsConn;
-
       wsConn.binaryType = "arraybuffer";
 
-      wsConn.onopen = async () => {
-        // Step 1: StartConnection (event=1)，Connect 类事件，无 session id
-        const connFrame = buildConnectFrame(EV_START_CONNECTION, {});
-        wsConn.send(connFrame);
-
-        // Step 2: StartSession (event=100)，注入 system_role 和模型版本
-        const startPayload = {
-          dialog: {
-            system_role: cfg.system_role,
-            speaking_style: "你说话亲切自然，像一位博学的艺术导览员。",
-            extra: {
-              model: "1.2.1.1", // O2.0 版本
-            },
-          },
-          tts: {
-            speaker: "zh_female_vv_jupiter_bigtts",
-          },
-          asr: {
-            audio_info: {
-              format: "pcm",
-              sample_rate: 16000,
-              channel: 1,
-            },
-          },
-        };
-        wsConn.send(buildFrame(EV_START_SESSION, sessionId, startPayload));
-
-        // Step 3: 恢复历史对话（通过 ConversationCreate event=510）
-        const history = conversationRef.current;
-        if (history.length >= 2) {
-          // 必须是完整 QA 对，取偶数条
-          const pairs = history.slice(0, Math.floor(history.length / 2) * 2);
-          wsConn.send(buildFrame(510, sessionId, {
-            items: pairs.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", text: m.content })),
-          }));
-        }
-
-        // Step 4: 启动麦克风
-        try {
-          await startMicrophone(wsConn, sessionId);
-        } catch {
-          setStatus("error");
-          wsConn.close();
-        }
+      wsConn.onopen = () => {
+        // 发送 StartConnection (event=1)，后端会转发并自动注入 StartSession
+        wsConn.send(buildConnectFrame(EV_START_CONNECTION, {}));
       };
 
-      wsConn.onmessage = (event) => {
+      wsConn.onmessage = async (event) => {
+        // 后端发来的文本消息：session_info
+        if (typeof event.data === "string") {
+          try {
+            const msg = JSON.parse(event.data) as { type: string; session_id: string };
+            if (msg.type === "session_info") {
+              sessionIdRef.current = msg.session_id;
+
+              // 恢复历史对话（ConversationCreate event=510）
+              const history = conversationRef.current;
+              if (history.length >= 2) {
+                const pairs = history.slice(0, Math.floor(history.length / 2) * 2);
+                wsConn.send(buildFrame(510, msg.session_id, {
+                  items: pairs.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", text: m.content })),
+                }));
+              }
+
+              // 启动麦克风
+              try {
+                await startMicrophone(wsConn, msg.session_id);
+              } catch {
+                setStatus("error");
+                wsConn.close();
+              }
+            }
+          } catch {
+            // 忽略非 JSON 文本消息
+          }
+          return;
+        }
+
         if (!(event.data instanceof ArrayBuffer)) return;
         const frame = parseFrame(event.data);
-        if (frame) handleServerEvent(frame.eventId, frame.payload, event.data);
+        if (frame) handleServerEvent(frame.eventId, frame.payload, frame.audioData);
       };
 
       wsConn.onerror = () => setStatus("error");
       wsConn.onclose = () => {
-        setStatus((s) => s === "connected" ? "ended" : s);
+        setStatus((s) => (s === "connected" ? "ended" : s === "connecting" ? "error" : s));
         stopMicrophone();
       };
     } catch {
@@ -411,26 +434,16 @@ export default function ChatPage() {
     ttsCtxRef.current?.close();
   };
 
-  // ── 结束对话 ─────────────────────────────────────────────────────────────
-  const endSession = useCallback(async () => {
-    const ws = wsRef.current;
-    if (ws?.readyState === WebSocket.OPEN) {
-      // 发送 FinishSession (102)
-      ws.send(buildFrame(EV_FINISH_SESSION, sessionIdRef.current, {}));
-      setTimeout(() => ws.close(), 500);
-    }
-    stopMicrophone();
-    if (state && conversationRef.current.length > 0) {
-      try {
-        await ticketApi.appendConversation(state.ticketId, state.tenantId, conversationRef.current);
-      } catch {
-        // 静默失败
-      }
-    }
-    setStatus("ended");
-  }, [state]);
-
   const dismissToast = useCallback(() => setToastArtwork(null), []);
+
+  const handleScreenTap = useCallback(() => {
+    activeSourceNodesRef.current.forEach((node) => {
+      try { node.stop(); } catch { /* already stopped */ }
+    });
+    activeSourceNodesRef.current.clear();
+    ttsChunksRef.current = [];
+    setIsAiSpeaking(false);
+  }, []);
 
   // ── 自动启动 ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -510,18 +523,30 @@ export default function ChatPage() {
   // ── Live mode UI ─────────────────────────────────────────────────────────
   return (
     <div style={pageStyle}>
+      {isAiSpeaking && (
+        <div
+          onClick={handleScreenTap}
+          onTouchStart={handleScreenTap}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "transparent",
+            cursor: "default",
+          }}
+          aria-label="点击任意位置打断语音"
+          role="button"
+        />
+      )}
       <h1 style={titleStyle}>艺术导览</h1>
       <div style={{ color: "#888", fontSize: "0.85rem" }}>
         {status === "connecting" && "正在连接..."}
-        {status === "connected" && (isSpeaking ? "正在聆听..." : "请开口说话")}
+        {status === "connected" && (isAiSpeaking ? "点击屏幕可打断" : "请开口说话")}
         {status === "error" && "连接失败，请刷新重试"}
         {status === "ended" && "对话已结束"}
         {status === "idle" && "准备中..."}
       </div>
-      <Waveform active={status === "connected" || isSpeaking} volume={volume} />
-      {status === "connected" && (
-        <button onClick={endSession} style={btnStyle}>结束对话</button>
-      )}
+      <Waveform active={status === "connected" || isAiSpeaking} volume={volume} />
       <ArtworkToast artwork={toastArtwork} onDismiss={dismissToast} />
     </div>
   );
@@ -554,9 +579,4 @@ const pageStyle: React.CSSProperties = {
 };
 const titleStyle: React.CSSProperties = {
   color: "#c9a96e", fontSize: "1.4rem", margin: 0, letterSpacing: "0.1em",
-};
-const btnStyle: React.CSSProperties = {
-  background: "transparent", border: "1px solid #c9a96e", color: "#c9a96e",
-  padding: "0.6rem 2rem", borderRadius: "24px", cursor: "pointer",
-  fontSize: "0.9rem", letterSpacing: "0.05em",
 };
