@@ -17,6 +17,11 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "0.4rem 1rem", background: "none", border: "1px solid #ccc",
     borderRadius: "4px", cursor: "pointer", color: "#666", fontSize: "0.85rem",
   },
+  btnSecondary: {
+    padding: "0.7rem 1.5rem", background: "#fff", color: "#c9a96e",
+    border: "1px solid #c9a96e", borderRadius: "6px", cursor: "pointer",
+    fontSize: "0.95rem", marginTop: "0.5rem",
+  },
 };
 
 export default function ArtworksTab() {
@@ -121,10 +126,19 @@ export default function ArtworksTab() {
           <button onClick={startNew} style={styles.btnPrimary}>
             + 新增
           </button>
-          <label style={{ ...styles.btnLogout, cursor: "pointer", padding: "0.4rem 0.8rem" }}>
-            导入 CSV
-            <input type="file" accept=".csv" onChange={handleImport} style={{ display: "none" }} />
-          </label>
+          <button
+            onClick={() => document.getElementById('import-file-input')?.click()}
+            style={styles.btnSecondary}
+          >
+            导入
+          </button>
+          <input
+            id="import-file-input"
+            type="file"
+            accept=".csv,.xlsx"
+            onChange={handleImport}
+            style={{ display: "none" }}
+          />
         </div>
         <div style={{ overflowY: "auto", flex: 1 }}>
           {filtered.map((a) => (
