@@ -1,15 +1,20 @@
 import csv
 import io
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
 from database import get_db
-from models import ArtworkCreate, ArtworkUpdate, ArtworkOut
+from models import ArtworkCreate, ArtworkUpdate, ArtworkOut, ImageUploadResponse
 from auth import get_current_tenant
 from chroma_client import add_artwork_embedding, delete_artwork_embedding
 
 router = APIRouter(prefix="/artworks", tags=["artworks"])
+
+UPLOAD_DIR = Path("uploads/images")
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _embed_text(artwork: dict) -> str:
@@ -176,3 +181,37 @@ def import_artworks(
         _upsert_embedding(dict(r))
 
     return {"imported": imported}
+
+
+@router.post("/upload-image", response_model=ImageUploadResponse)
+def upload_image(
+    file: UploadFile = File(...),
+    current: dict = Depends(get_current_tenant),
+):
+    """上传图片文件"""
+    from models import ImageUploadResponse
+
+    tenant_id = current["sub"]
+
+    # 验证文件类型
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="仅支持图片文件")
+
+    # 文件大小限制 (5MB)
+    MAX_IMAGE_SIZE = 5 * 1024 * 1024
+    contents = file.file.read()
+    if len(contents) > MAX_IMAGE_SIZE:
+        raise HTTPException(status_code=413, detail="图片过大 (最大5MB)")
+
+    # 生成唯一文件名
+    ext = os.path.splitext(file.filename)[1] or '.jpg'
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    filename = f"{tenant_id}_{timestamp}{ext}"
+    filepath = UPLOAD_DIR / filename
+
+    # 保存文件
+    with open(filepath, "wb") as f:
+        f.write(contents)
+
+    # 返回访问URL
+    return ImageUploadResponse(url=f"/api/uploads/images/{filename}")
