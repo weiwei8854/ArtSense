@@ -232,7 +232,6 @@ export default function ChatPage() {
       source.buffer = decoded;
       source.connect(ctx.destination);
       source.start();
-      ttsSourceRef.current = source;
       activeSourceNodesRef.current.add(source);
       setIsAiSpeaking(true);
       source.onended = () => {
@@ -430,7 +429,6 @@ export default function ChatPage() {
     processorRef.current?.disconnect();
     audioCtxRef.current?.close();
     mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
-    ttsSourceRef.current?.stop();
     ttsCtxRef.current?.close();
   };
 
@@ -526,7 +524,9 @@ export default function ChatPage() {
       {isAiSpeaking && (
         <div
           onClick={handleScreenTap}
-          onTouchStart={handleScreenTap}
+          onTouchStart={(e) => { e.preventDefault(); handleScreenTap(); }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") handleScreenTap(); }}
+          tabIndex={0}
           style={{
             position: "fixed",
             inset: 0,
