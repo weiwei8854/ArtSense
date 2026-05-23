@@ -1,0 +1,7 @@
+.venv
+node_modules
+__pycache__
+*.pyc
+artsense.db
+chroma_data
+audio_files
