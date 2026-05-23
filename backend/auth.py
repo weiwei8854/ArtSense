@@ -1,3 +1,4 @@
+import logging
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -8,6 +9,10 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 
 SECRET_KEY = os.getenv("SECRET_KEY", "insecure-dev-key-change-in-prod!")
+if SECRET_KEY == "insecure-dev-key-change-in-prod!":
+    logging.warning(
+        "WARNING: Using default SECRET_KEY. Set SECRET_KEY environment variable before deploying to production."
+    )
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "10080"))
 

@@ -13,6 +13,7 @@ router = APIRouter(prefix="/ticket", tags=["ticket"])
 AUDIO_DIR = os.getenv("AUDIO_DIR", "./audio_files")
 VOLCENGINE_APP_ID = os.getenv("VOLCENGINE_APP_ID", "")
 VOLCENGINE_TOKEN = os.getenv("VOLCENGINE_TOKEN", "")
+VOLCENGINE_ENDPOINT_ID = os.getenv("VOLCENGINE_ENDPOINT_ID", "")
 VOLCENGINE_TTS_URL = "https://openspeech.bytedance.com/api/v1/tts"
 
 
@@ -42,7 +43,7 @@ async def _generate_summary(ticket_id: str, tenant_id: str, conversation: list[d
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": "ep-your-endpoint-id",  # 替换为实际 endpoint
+                    "model": VOLCENGINE_ENDPOINT_ID,
                     "messages": [{"role": "user", "content": summary_prompt}],
                     "max_tokens": 300,
                 },

@@ -169,6 +169,8 @@ export default function ChatPage() {
     const ctx = new AudioContext({ sampleRate: 16000 });
     audioCtxRef.current = ctx;
     const source = ctx.createMediaStreamSource(stream);
+    // NOTE: ScriptProcessorNode is deprecated. Migrate to AudioWorkletNode before production deployment.
+    // See: https://developer.mozilla.org/en-US/docs/Web/API/ScriptProcessorNode
     const processor = ctx.createScriptProcessor(4096, 1, 1);
     processorRef.current = processor;
 

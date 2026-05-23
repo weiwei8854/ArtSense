@@ -12,6 +12,9 @@ from backend.routers import auth, exhibition, artwork, rag, ticket, realtime
 
 AUDIO_DIR = os.getenv("AUDIO_DIR", "./audio_files")
 
+cors_origins_raw = os.getenv("CORS_ORIGINS", "*")
+cors_origins = [o.strip() for o in cors_origins_raw.split(",")] if cors_origins_raw != "*" else ["*"]
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -28,10 +31,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS：开发阶段允许所有来源，生产环境应限制为前端域名
+# CORS：通过 CORS_ORIGINS 环境变量控制允许的来源，生产环境应设置为前端域名
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
