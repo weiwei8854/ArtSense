@@ -40,6 +40,10 @@ class ExhibitionOut(BaseModel):
     updated_at: str
 
 
+class ImageUploadResponse(BaseModel):
+    url: str
+
+
 # ── Artwork ───────────────────────────────────────────────────────────────────
 
 class ArtworkCreate(BaseModel):
