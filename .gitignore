@@ -5,6 +5,7 @@ __pycache__
 artsense.db
 chroma_data
 audio_files
+uploads/
 
 # Environment variables
 .env
