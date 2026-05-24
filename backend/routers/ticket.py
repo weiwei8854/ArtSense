@@ -100,17 +100,34 @@ async def get_ticket(
         ).fetchone()
 
     if not row:
-        # 首次访问：自动创建门票记录（INSERT OR IGNORE 防止并发重复插入）
+        # 首次访问：自动创建门票记录
         today_str = date.today().isoformat()
         with get_db() as conn:
+            # 先检查该ticket_id是否已被其他租户使用
+            existing = conn.execute(
+                "SELECT tenant_id FROM tickets WHERE id = ?", (ticket_id,)
+            ).fetchone()
+            if existing:
+                # ticket已被其他租户使用，返回404
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Ticket '{ticket_id}' not found for your tenant"
+                )
+            # 创建新ticket
             conn.execute(
-                "INSERT OR IGNORE INTO tickets (id, tenant_id, visit_date) VALUES (?, ?, ?)",
+                "INSERT INTO tickets (id, tenant_id, visit_date) VALUES (?, ?, ?)",
                 (ticket_id, tenant_id, today_str),
             )
             row = conn.execute(
                 "SELECT * FROM tickets WHERE id = ? AND tenant_id = ?",
                 (ticket_id, tenant_id),
             ).fetchone()
+
+    if not row:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to create ticket record"
+        )
 
     ticket = dict(row)
     visit_date = date.fromisoformat(ticket["visit_date"])

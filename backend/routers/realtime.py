@@ -122,8 +122,14 @@ async def websocket_proxy(websocket: WebSocket):
         try:
             async for message in upstream:
                 if isinstance(message, bytes):
+                    # DEBUG: print event id from binary frame
+                    if len(message) >= 8:
+                        import struct
+                        event_id = struct.unpack(">I", message[4:8])[0]
+                        print(f"[DEBUG] upstream event_id={event_id} len={len(message)}")
                     await websocket.send_bytes(message)
                 else:
+                    print(f"[DEBUG] upstream text: {message[:100]}")
                     await websocket.send_text(message)
         except Exception:
             pass
@@ -137,16 +143,21 @@ async def websocket_proxy(websocket: WebSocket):
     # 等待前端的第一条消息（StartConnection），透传后注入 StartSession
     try:
         # 读取前端的 StartConnection 并透传
+        print("[DEBUG] waiting for first message from client...")
         first_msg = await websocket.receive_bytes()
+        print(f"[DEBUG] got first message: {len(first_msg)} bytes, sending to upstream...")
         await upstream.send(first_msg)
+        print("[DEBUG] sent to upstream, building StartSession...")
 
         # 自动注入 StartSession (event=100)
         session_id = _generate_session_id()
         start_session_frame = _build_start_session_frame(session_id, system_role)
         await upstream.send(start_session_frame)
+        print(f"[DEBUG] StartSession sent, session_id={session_id}")
 
         # 通知前端 session_id（通过特殊文本消息）
         await websocket.send_text(json.dumps({"type": "session_info", "session_id": session_id}))
+        print("[DEBUG] session_info sent to client, starting relay...")
 
         # 启动双向透传
         t1 = asyncio.create_task(client_to_upstream())

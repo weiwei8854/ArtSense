@@ -190,13 +190,12 @@ export default function ChatPage() {
   const conversationRef = useRef<ConversationMessage[]>(state?.conversation ?? []);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const sessionIdRef = useRef<string>(crypto.randomUUID());
+  const sessionIdRef = useRef<string>(Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
   const audioCtxRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
 
   // TTS 音频播放
-  const ttsSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const ttsCtxRef = useRef<AudioContext | null>(null);
   const ttsChunksRef = useRef<ArrayBuffer[]>([]);
   const [isAiSpeaking, setIsAiSpeaking] = useState(false);
@@ -249,6 +248,15 @@ export default function ChatPage() {
   const injectArtworkContext = useCallback((artwork: Artwork) => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    // 立即打断正在播放的 TTS 语音，避免两个声音叠加
+    ttsChunksRef.current = [];
+    activeSourceNodesRef.current.forEach((node) => {
+      try { node.stop(); } catch { /* already stopped */ }
+    });
+    activeSourceNodesRef.current.clear();
+    setIsAiSpeaking(false);
+
     const text = `[系统提示] 访客刚刚扫描了画作「${artwork.title}」（${artwork.artist}）的 NFC 标签。画作位置：${artwork.location}。画作描述：${artwork.description}。请主动为访客介绍这件作品。`;
     // 使用 ChatTextQuery (501) 注入文本
     ws.send(buildFrame(501, sessionIdRef.current, { content: text }));
@@ -269,7 +277,27 @@ export default function ChatPage() {
         // 静默失败
       }
     };
-    return () => channel.close();
+
+    // 备用机制：监听 localStorage storage 事件（BroadcastChannel 在某些移动浏览器不可靠）
+    const handleStorage = async (event: StorageEvent) => {
+      if (event.key !== "artsense_nfc_data" || !event.newValue) return;
+      try {
+        const data = JSON.parse(event.newValue);
+        if (data.type !== "ARTWORK_NFC") return;
+        const { artwork_id, tenant_id } = data;
+        const { data: artwork } = await ragApi.getArtwork(artwork_id, tenant_id);
+        setToastArtwork(artwork);
+        injectArtworkContext(artwork);
+      } catch {
+        // 静默失败
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+
+    return () => {
+      channel.close();
+      window.removeEventListener("storage", handleStorage);
+    };
   }, [state, injectArtworkContext]);
 
   // ── 处理服务端事件 ───────────────────────────────────────────────────────
@@ -278,6 +306,13 @@ export default function ChatPage() {
     switch (eventId) {
       case EV_SESSION_STARTED:
         setStatus("connected");
+        // 触发 AI 主动开口（仅首次对话，无历史记录时）
+        if (conversationRef.current.length === 0 && wsRef.current?.readyState === WebSocket.OPEN) {
+          console.log("[DEBUG] sending greeting 501, wsState=", wsRef.current?.readyState, "sessionId=", sessionIdRef.current);
+          wsRef.current.send(buildFrame(501, sessionIdRef.current, { content: "请开始介绍本次展览。" }));
+        } else {
+          console.log("[DEBUG] skipping greeting, history=", conversationRef.current.length, "wsState=", wsRef.current?.readyState);
+        }
         break;
 
       case EV_TTS_RESPONSE:
@@ -305,7 +340,6 @@ export default function ChatPage() {
           try { node.stop(); } catch { /* already stopped */ }
         });
         activeSourceNodesRef.current.clear();
-        ttsSourceRef.current = null;
         setIsAiSpeaking(false);
         break;
 
@@ -538,6 +572,7 @@ export default function ChatPage() {
           role="button"
         />
       )}
+      <p style={brandStyle}>ArtSense</p>
       <h1 style={titleStyle}>艺术导览</h1>
       <div style={{ color: "#888", fontSize: "0.85rem" }}>
         {status === "connecting" && "正在连接..."}
@@ -579,4 +614,7 @@ const pageStyle: React.CSSProperties = {
 };
 const titleStyle: React.CSSProperties = {
   color: "#c9a96e", fontSize: "1.4rem", margin: 0, letterSpacing: "0.1em",
+};
+const brandStyle: React.CSSProperties = {
+  color: "#888", fontSize: "0.75rem", margin: 0, letterSpacing: "0.3em", textTransform: "uppercase",
 };

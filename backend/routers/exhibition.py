@@ -62,10 +62,16 @@ def create_exhibition(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="展览已存在")
 
         now = datetime.now(timezone.utc).isoformat()
+        # 确保字段不为None，使用空字符串作为默认值
+        name = body.name or ""
+        location = body.location or ""
+        open_hours = body.open_hours or ""
+        description = body.description or ""
+
         conn.execute(
             """INSERT INTO exhibitions (id, tenant_id, name, location, open_hours, description, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (exhibition_id, tenant_id, body.name, body.location, body.open_hours, body.description, now),
+            (exhibition_id, tenant_id, name, location, open_hours, description, now),
         )
         row = conn.execute(
             "SELECT * FROM exhibitions WHERE id = ?", (exhibition_id,)
